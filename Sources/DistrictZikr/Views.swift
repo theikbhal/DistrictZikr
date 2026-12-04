@@ -167,6 +167,7 @@ struct HelpView: View {
                 Text("• Energy fills as you reach today's goal. Coins, levels and badges grow from zikr, finished todos and reached districts.")
                 Text("• Notes, todos, facts (mandals, population, literacy, famous for) and links are saved per district.")
                 Text("• Maps: open Google Maps, or toggle the embedded map. Paste your own photo link to embed a district map image.")
+                Text("• Hover list: switch the toolbar toggle to “Hover list” to see district + state rows; hover a row to count.")
                 Text("• Export: toolbar → Export as JSON or CSV.")
             }
             Text("Why").font(.title2.bold()).padding(.top)
@@ -176,11 +177,49 @@ struct HelpView: View {
     }
 }
 
+struct HoverRow: View {
+    let d: District
+    @EnvironmentObject var s: Store
+    @State private var lit = false
+    var body: some View {
+        HStack {
+            Text(d.name).fontWeight(.semibold)
+            Text(d.state).foregroundStyle(.secondary)
+            Spacer()
+            Text("\(s.info[d.id]?.count ?? 0)").monospacedDigit().font(.title3.bold())
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(lit ? Color.green.opacity(0.35) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onHover { h in
+            lit = h
+            if h { s.hit(d.id) }   // hover over the row = +1
+        }
+    }
+}
+
+struct HoverListView: View {
+    let items: [District]
+    var body: some View {
+        VStack(spacing: 0) {
+            StatsBar().padding([.horizontal, .top])
+            Text("Hover over a district row to count — no click needed. Careful: scrolling under a still pointer also counts.")
+                .font(.caption).foregroundStyle(.secondary).padding(8)
+            ScrollView {
+                LazyVStack(spacing: 2) { ForEach(items) { HoverRow(d: $0) } }.padding(.horizontal)
+            }
+        }
+    }
+}
+
+enum ViewMode: String, CaseIterable { case detail = "Districts", hover = "Hover list" }
+
 struct ContentView: View {
     @EnvironmentObject var s: Store
     @State private var sel: String?
     @State private var q = ""
     @State private var help = false
+    @State private var mode: ViewMode = .detail
 
     var filtered: [District] {
         q.isEmpty ? Districts.all : Districts.all.filter {
@@ -189,25 +228,38 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            List(filtered, selection: $sel) { Text($0.name) }
-                .searchable(text: $q, placement: .sidebar, prompt: "Search districts")
-                .navigationSplitViewColumnWidth(min: 200, ideal: 250)
-        } detail: {
-            if let id = sel, let d = Districts.all.first(where: { $0.id == id }) {
-                DetailView(d: d).id(id)
+        Group {
+            if mode == .hover {
+                NavigationStack {
+                    HoverListView(items: filtered)
+                        .searchable(text: $q, prompt: "Search districts or states")
+                        .navigationTitle("Hover list")
+                }
             } else {
-                VStack(spacing: 14) {
-                    Text("الله").font(.system(size: 80))
-                    Text("\(Districts.all.count) districts of India").font(.title)
-                    Text("One person in every district — help, deen, goodness, without product or money agenda.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    StatsBar().frame(maxWidth: 560)
-                }.padding(40)
+                NavigationSplitView {
+                    List(filtered, selection: $sel) { Text($0.name) }
+                        .searchable(text: $q, placement: .sidebar, prompt: "Search districts")
+                        .navigationSplitViewColumnWidth(min: 200, ideal: 250)
+                } detail: {
+                    if let id = sel, let d = Districts.all.first(where: { $0.id == id }) {
+                        DetailView(d: d).id(id)
+                    } else {
+                        VStack(spacing: 14) {
+                            Text("الله").font(.system(size: 80))
+                            Text("\(Districts.all.count) districts of India").font(.title)
+                            Text("One person in every district — help, deen, goodness, without product or money agenda.")
+                                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            StatsBar().frame(maxWidth: 560)
+                        }.padding(40)
+                    }
+                }
             }
         }
         .toolbar {
             ToolbarItemGroup {
+                Picker("View", selection: $mode) {
+                    ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
                 Menu("Export") {
                     Button("JSON") { s.exportJSON() }
                     Button("CSV") { s.exportCSV() }
